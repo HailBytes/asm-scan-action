@@ -1,0 +1,146 @@
+# Action source for `hailbytes/asm-scan-action`.
+#
+# This file is the single source of truth for the GitHub Marketplace
+# listing - when you cut a release, copy this directory's contents into
+# the standalone `hailbytes/asm-scan-action` repo, tag `vX`, and push the
+# tag. See PUBLISHING.md.
+#
+# The action runs in two modes:
+#   1. trigger:  start a HailBytes scan on a target you've already added
+#                to your project, then optionally wait for completion and
+#                upload the SARIF report to GitHub Code Scanning.
+#   2. ingest:   POST a SBOM / dependency manifest / asset list produced
+#                earlier in the workflow into the asset webhook so it
+#                shows up in HailBytes immediately.
+
+name: 'HailBytes ASM Scan'
+description: |
+  Trigger a HailBytes ASM scan from CI, optionally wait for completion,
+  and upload the SARIF report to GitHub Code Scanning.
+author: 'HailBytes'
+
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  api-url:
+    description: |
+      Base URL of your self-hosted HailBytes ASM instance, including
+      scheme (e.g. https://asm.example.com). Required.
+    required: true
+  api-key:
+    description: 'HailBytes API key (sent as X-API-Key header). Required.'
+    required: true
+  mode:
+    description: |
+      One of: `trigger`, `ingest`. Default `trigger`.
+    required: false
+    default: 'trigger'
+  target:
+    description: |
+      Target hostname / domain to scan (mode=trigger). Must already exist
+      as a Target inside the configured project.
+    required: false
+  project:
+    description: 'HailBytes project slug. Required for both modes.'
+    required: true
+  engine:
+    description: 'Engine name (mode=trigger). Defaults to project default.'
+    required: false
+  wait:
+    description: |
+      mode=trigger only. If `true`, block until the scan finishes
+      (success/fail) and download the SARIF report.
+    required: false
+    default: 'true'
+  timeout-minutes:
+    description: 'Hard cap on wait time. Default 30 minutes.'
+    required: false
+    default: '30'
+  sarif-output:
+    description: 'Path to write the downloaded SARIF report to.'
+    required: false
+    default: 'hailbytes-asm.sarif'
+  fail-on:
+    description: |
+      Comma-separated severities that should fail the workflow when
+      present in the scan results. Empty string = never fail. Default
+      `critical,high`.
+    required: false
+    default: 'critical,high'
+  fail-on-new-only:
+    description: |
+      mode=trigger only. When `true`, only fail on findings that are
+      net-new compared to `baseline-sarif`. Pre-existing findings of the
+      same severity will not block the workflow. Combined with the
+      built-in baseline-fetch (see `baseline-sarif`), this enables PR
+      gating that doesn't punish authors for pre-existing tech debt.
+      Default `false`.
+    required: false
+    default: 'false'
+  baseline-sarif:
+    description: |
+      Optional path to a SARIF file from a prior scan (typically the
+      latest scan on the default branch, restored from a workflow
+      artifact). Used only when `fail-on-new-only=true`. If unset and
+      `fail-on-new-only=true`, the action queries the HailBytes API for
+      the most recent prior successful scan on the same target and
+      compares against that.
+    required: false
+    default: ''
+  ingest-file:
+    description: |
+      mode=ingest only. Path to a JSON file matching the asset webhook
+      schema (`{assets: [...]}` or a single asset object).
+    required: false
+  credential-id:
+    description: |
+      mode=ingest only. CloudCredential id that should own the
+      ingested assets (X-HailBytes-Credential-Id header).
+    required: false
+
+outputs:
+  scan-id:
+    description: 'HailBytes scan id (mode=trigger).'
+  sarif-path:
+    description: 'Path to the downloaded SARIF file (mode=trigger, wait=true).'
+  scan-status:
+    description: 'success | failed | timeout (mode=trigger, wait=true).'
+  new-finding-count:
+    description: 'When fail-on-new-only=true, count of findings net-new vs baseline.'
+  ingest-count:
+    description: 'Number of assets accepted by the webhook (mode=ingest).'
+
+runs:
+  using: 'docker'
+  image: 'Dockerfile'
+  args:
+    - --api-url
+    - ${{ inputs.api-url }}
+    - --api-key
+    - ${{ inputs.api-key }}
+    - --mode
+    - ${{ inputs.mode }}
+    - --project
+    - ${{ inputs.project }}
+    - --target
+    - ${{ inputs.target }}
+    - --engine
+    - ${{ inputs.engine }}
+    - --wait
+    - ${{ inputs.wait }}
+    - --timeout-minutes
+    - ${{ inputs.timeout-minutes }}
+    - --sarif-output
+    - ${{ inputs.sarif-output }}
+    - --fail-on
+    - ${{ inputs.fail-on }}
+    - --fail-on-new-only
+    - ${{ inputs.fail-on-new-only }}
+    - --baseline-sarif
+    - ${{ inputs.baseline-sarif }}
+    - --ingest-file
+    - ${{ inputs.ingest-file }}
+    - --credential-id
+    - ${{ inputs.credential-id }}
