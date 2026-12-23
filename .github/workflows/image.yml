@@ -1,0 +1,26 @@
+name: image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - name: Build image
+        run: docker build -t asm-scan-action:ci .
+      - name: Entrypoint starts
+        run: docker run --rm asm-scan-action:ci --help > /dev/null
+      - name: Image can write under a runner-owned workspace
+        run: |
+          ws="$RUNNER_TEMP/ws"
+          mkdir -p "$ws"
+          docker run --rm -v "$ws:/github/workspace" -w /github/workspace \
+            --entrypoint python3 asm-scan-action:ci \
+            -c "from pathlib import Path; Path('probe.sarif').write_text('{}')"

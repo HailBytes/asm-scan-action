@@ -8,12 +8,11 @@ FROM python:3.11-alpine
 LABEL org.opencontainers.image.title="HailBytes ASM Scan"
 LABEL org.opencontainers.image.source="https://github.com/hailbytes/asm-scan-action"
 
-RUN pip install --no-cache-dir requests==2.32.3 && \
-    addgroup -S action && adduser -S -G action action
+# Docker actions must run as the default user (root): a USER instruction
+# leaves the action unable to write under GITHUB_WORKSPACE.
+RUN pip install --no-cache-dir requests==2.32.3
 
-COPY --chown=action:action entrypoint.py /entrypoint.py
+COPY entrypoint.py /entrypoint.py
 RUN chmod +x /entrypoint.py
-
-USER action
 
 ENTRYPOINT ["/entrypoint.py"]

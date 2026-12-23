@@ -43,7 +43,7 @@ jobs:
           target: example.com
           fail-on: critical,high
       - uses: github/codeql-action/upload-sarif@v3
-        if: ${{ steps.scan.outputs.sarif-path != '' }}
+        if: ${{ always() && steps.scan.outputs.sarif-path != '' }}
         with:
           sarif_file: ${{ steps.scan.outputs.sarif-path }}
 ```
@@ -90,6 +90,7 @@ The asset webhook signs payloads with the secret stored on the matching
 | `scan-status`  | trigger+wait | `success`, `failed`, or `timeout`.                     |
 | `sarif-path`   | trigger+wait | Path to the downloaded SARIF file.                     |
 | `ingest-count` | ingest       | Number of assets accepted by the webhook.              |
+| `new-finding-count` | trigger+wait | Findings counted for `fail-on` (net-new only with `fail-on-new-only=true`). Not set when `fail-on` is empty. |
 
 In `trigger` + `wait` mode the step exits non-zero (failing the job) when
 the scan times out, when the scan itself fails or is aborted, or when a
@@ -99,6 +100,6 @@ case.
 
 ## Releasing
 
-See [PUBLISHING.md](PUBLISHING.md). The public `HailBytes/asm-scan-action` repo is a
-copy of this directory made by `scripts/sync_action_repo.py`; fix bugs here, then
-re-sync.
+Releases are cut from the maintainers' source repository. Do not edit the
+public `hailbytes/asm-scan-action` copy directly; fix bugs in the source and
+re-publish.
