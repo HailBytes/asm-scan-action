@@ -1,0 +1,147 @@
+# Temporary: checks container behaviour on a real runner. Delete after one run.
+name: tmp-runner-test
+
+on:
+  push:
+    branches: [claude/laughing-galileo-5zxvmr]
+
+permissions:
+  contents: read
+
+jobs:
+  released-v1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - id: mock
+        run: bash .github/runner-test/start-mock.sh
+      - id: scan
+        uses: hailbytes/asm-scan-action@v1
+        continue-on-error: true
+        with:
+          api-url: ${{ steps.mock.outputs.url }}
+          api-key: dummy
+          project: p
+          target: t
+      - name: Released v1 is expected to fail
+        run: test "${{ steps.scan.outcome }}" = failure
+
+  image-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - run: docker build -t asm-scan-action:ci .
+      - run: docker run --rm asm-scan-action:ci --help > /dev/null
+      - run: |
+          ws="$RUNNER_TEMP/ws"
+          mkdir -p "$ws"
+          docker run --rm -v "$ws:/github/workspace" -w /github/workspace \
+            --entrypoint python3 asm-scan-action:ci \
+            -c "from pathlib import Path; Path('probe.sarif').write_text('{}')"
+
+  fixed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - id: mock
+        run: bash .github/runner-test/start-mock.sh
+
+      - id: clean
+        uses: ./
+        with:
+          api-url: ${{ steps.mock.outputs.url }}
+          api-key: dummy
+          project: p
+          target: t
+      - name: Outputs and SARIF were written
+        run: |
+          test "${{ steps.clean.outputs.scan-status }}" = success
+          test -s "${{ steps.clean.outputs.sarif-path }}"
+
+      - id: empties
+        uses: ./
+        with:
+          api-url: ${{ steps.mock.outputs.url }}
+          api-key: dummy
+          project: p
+          target: t
+          timeout-minutes: ''
+          sarif-output: ''
+      - name: Empty inputs fell back to defaults
+        run: test "${{ steps.empties.outputs.sarif-path }}" = hailbytes-asm.sarif
+
+      - id: empty_wait
+        uses: ./
+        continue-on-error: true
+        with:
+          api-url: ${{ steps.mock.outputs.url }}
+          api-key: dummy
+          project: p
+          target: t
+          wait: ''
+      - name: Empty wait is rejected
+        run: test "${{ steps.empty_wait.outcome }}" = failure
+
+      - name: Write a baseline containing the critical finding
+        run: |
+          curl -fsS "${{ steps.mock.outputs.url }}/critical/export" > baseline.sarif
+      - id: relative
+        uses: ./
+        with:
+          api-url: ${{ steps.mock.outputs.url }}/critical
+          api-key: dummy
+          project: p
+          target: t
+          fail-on-new-only: 'true'
+          baseline-sarif: baseline.sarif
+      - id: hostpath
+        uses: ./
+        continue-on-error: true
+        with:
+          api-url: ${{ steps.mock.outputs.url }}/critical
+          api-key: dummy
+          project: p
+          target: t
+          fail-on-new-only: 'true'
+          baseline-sarif: ${{ github.workspace }}/baseline.sarif
+      - name: Record how a github.workspace path behaves
+        run: echo "::notice title=hostpath::outcome=${{ steps.hostpath.outcome }}"
+
+  blocked:
+    runs-on: ubuntu-latest
+    # The scan step is meant to fail here; verify-blocked checks the results.
+    continue-on-error: true
+    outputs:
+      scan: ${{ steps.scan.outcome }}
+      old_if: ${{ steps.old_if.outcome }}
+      new_if: ${{ steps.new_if.outcome }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - id: mock
+        run: bash .github/runner-test/start-mock.sh
+      - id: scan
+        uses: ./
+        with:
+          api-url: ${{ steps.mock.outputs.url }}/critical
+          api-key: dummy
+          project: p
+          target: t
+      - id: old_if
+        if: ${{ steps.scan.outputs.sarif-path != '' }}
+        run: echo "old README condition ran"
+      - id: new_if
+        if: ${{ always() && steps.scan.outputs.sarif-path != '' }}
+        run: test -s "${{ steps.scan.outputs.sarif-path }}"
+
+  verify-blocked:
+    needs: blocked
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "scan=${{ needs.blocked.outputs.scan }}"
+          echo "old_if=${{ needs.blocked.outputs.old_if }}"
+          echo "new_if=${{ needs.blocked.outputs.new_if }}"
+          test "${{ needs.blocked.outputs.scan }}" = failure
+          test "${{ needs.blocked.outputs.old_if }}" = skipped
+          test "${{ needs.blocked.outputs.new_if }}" = success
